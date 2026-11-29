@@ -17,6 +17,7 @@ serde_json = "1.0"
 # Must match the versions Tauri/wry already resolve to; see ICoreWebView2_8::SetIsMuted.
 webview2-com = "0.39"
 windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = []

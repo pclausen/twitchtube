@@ -169,19 +169,22 @@ impl TabsState {
         }
 
         let was_active = self.active == Some(id);
-        let next_active = neighbour_after_close(&self.order, self.active.unwrap_or(id), id);
+        let outcome = close_outcome(&self.order, self.active.unwrap_or(id), id);
 
         if let Some(tab) = self.tabs.remove(&id) {
             tab.webview.close().map_err(|e| e.to_string())?;
         }
         self.order.retain(|&tab_id| tab_id != id);
 
-        if self.tabs.is_empty() {
-            self.active = None;
-            return Ok(true);
-        }
+        let next_active = match outcome {
+            CloseOutcome::Activate(next) => next,
+            CloseOutcome::Exit => {
+                self.active = None;
+                return Ok(true);
+            }
+        };
 
-        self.active = next_active;
+        self.active = Some(next_active);
         if was_active {
             if let Some(active) = self.active {
                 // activate_tab() emits the updated tab list itself.
@@ -297,6 +300,58 @@ impl TabsState {
             }
         }
 
+        Ok(())
+    }
+
+    /// wry raises every newly added child HWND to `HWND_TOP`. The chrome
+    /// webview is added last at startup, but a tab created afterwards would
+    /// cover it and swallow clicks on its buttons. Put chrome back on top.
+    pub fn raise_chrome(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use std::sync::mpsc;
+            use std::time::Duration;
+
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+            };
+
+            let Some(chrome) = self.handle.get_webview(CHROME_LABEL) else {
+                return Ok(());
+            };
+            let (tx, rx) = mpsc::channel();
+            chrome
+                .with_webview(move |platform| {
+                    // HWND is not Send, so move the raw address through the channel.
+                    let result: Result<isize, String> = (|| unsafe {
+                        let mut hwnd = HWND::default();
+                        platform
+                            .controller()
+                            .ParentWindow(&mut hwnd)
+                            .map_err(|e| e.to_string())?;
+                        Ok(hwnd.0 as isize)
+                    })();
+                    let _ = tx.send(result);
+                })
+                .map_err(|e| e.to_string())?;
+            let hwnd = rx
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|e| format!("chrome handle lookup timed out: {e}"))??;
+            let hwnd = HWND(hwnd as *mut std::ffi::c_void);
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOP),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
+                )
+            }
+            .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
@@ -418,6 +473,23 @@ pub fn set_webview_muted(webview: &Webview, muted: bool) -> Result<bool, String>
 #[cfg(not(windows))]
 pub fn set_webview_muted(_webview: &Webview, _muted: bool) -> Result<bool, String> {
     Err("per-tab mute is only available on Windows".to_string())
+}
+
+/// What should happen after a tab is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseOutcome {
+    /// Activate this surviving tab.
+    Activate(TabId),
+    /// No tabs remain, so the application should exit.
+    Exit,
+}
+
+/// Decide the close behaviour without touching any webviews.
+pub fn close_outcome(order: &[TabId], active: TabId, closed: TabId) -> CloseOutcome {
+    match neighbour_after_close(order, active, closed) {
+        Some(id) => CloseOutcome::Activate(id),
+        None => CloseOutcome::Exit,
+    }
 }
 
 /// Pick the tab to activate after `closed` is removed.
@@ -544,7 +616,7 @@ fn error_html(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::neighbour_after_close;
+    use super::{close_outcome, neighbour_after_close, CloseOutcome};
 
     #[test]
     fn closes_active_tab_and_activates_next() {
@@ -568,5 +640,17 @@ mod tests {
     fn closing_only_tab_leaves_none() {
         let order = vec![1];
         assert_eq!(neighbour_after_close(&order, 1, 1), None);
+    }
+
+    #[test]
+    fn closing_only_tab_exits_the_application() {
+        let order = vec![1];
+        assert_eq!(close_outcome(&order, 1, 1), CloseOutcome::Exit);
+    }
+
+    #[test]
+    fn closing_active_tab_activates_the_neighbour() {
+        let order = vec![1, 2, 3];
+        assert_eq!(close_outcome(&order, 2, 2), CloseOutcome::Activate(3));
     }
 }

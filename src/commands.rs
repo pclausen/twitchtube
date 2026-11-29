@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use tauri::{State, Webview};
+use tauri::{AppHandle, State, Webview};
 
 use crate::tabs::{self, TabId, TabInfo, TabsState};
 
@@ -25,15 +25,21 @@ async fn create_tab_inner(url: Option<String>, state: &Tabs<'_>) -> Result<TabIn
     // `add_child` dispatches to the main thread and waits; never hold the state
     // lock across it, or page-load callbacks would deadlock on the same mutex.
     let webview = tabs::build_tab_webview(&context, &pending)?;
-    let mut state = state.lock().map_err(|e| e.to_string())?;
-    state.insert_tab(pending, webview)
+    let info = {
+        let mut state = state.lock().map_err(|e| e.to_string())?;
+        state.insert_tab(pending, webview)?
+    };
+    // The new child webview was raised above chrome by wry; restore chrome's
+    // z-order so its mute and close buttons stay clickable.
+    state.lock().map_err(|e| e.to_string())?.raise_chrome()?;
+    Ok(info)
 }
 
 #[tauri::command]
-pub async fn close_tab(id: TabId, state: Tabs<'_>) -> Result<(), String> {
-    let reopen = state.lock().map_err(|e| e.to_string())?.close_tab(id)?;
-    if reopen {
-        create_tab_inner(None, &state).await?;
+pub async fn close_tab(id: TabId, state: Tabs<'_>, app: AppHandle) -> Result<(), String> {
+    let was_last = state.lock().map_err(|e| e.to_string())?.close_tab(id)?;
+    if was_last {
+        app.exit(0);
     }
     Ok(())
 }
