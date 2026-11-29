@@ -52,7 +52,7 @@
       button.setAttribute("role", "button");
       button.tabIndex = 0;
 
-      if (tab.loading) {
+      if (tab.id === activeId && tab.loading) {
         const spinner = document.createElement("span");
         spinner.className = "loading-dot";
         spinner.title = "Loading";

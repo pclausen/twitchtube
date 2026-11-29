@@ -229,6 +229,7 @@ impl TabsState {
         tab.webview
             .eval("if (window.history && history.length > 1) { history.back(); }")
             .map_err(|e| e.to_string())?;
+        tab.loading = true;
         let info = tab.to_info(id, self.active == Some(id));
         self.emit_tab(info);
         Ok(())
@@ -423,6 +424,12 @@ pub fn build_tab_webview(context: &TabContext, pending: &PendingTab) -> Result<W
         on_title_changed(&title_handle, &webview, title);
     })
     .on_new_window(move |url, _features| {
+        let login_popup = url
+            .host_str()
+            .is_some_and(|host| matches!(host, "accounts.twitch.tv" | "id.twitch.tv" | "passport.twitch.tv"));
+        if login_popup {
+            return NewWindowResponse::Allow;
+        }
         let _ = popup_handle.emit_to(CHROME_LABEL, "open-tab", url.as_str());
         NewWindowResponse::Deny
     });
@@ -480,7 +487,7 @@ pub fn set_webview_muted(_webview: &Webview, _muted: bool) -> Result<bool, Strin
 pub enum CloseOutcome {
     /// Activate this surviving tab.
     Activate(TabId),
-    /// No tabs remain, so the application should exit.
+    /// No tabs remain, so the caller should create a fresh Twitch tab.
     Exit,
 }
 
@@ -509,67 +516,49 @@ pub fn neighbour_after_close(order: &[TabId], active: TabId, closed: TabId) -> O
 }
 
 pub fn on_page_load(handle: &AppHandle, webview: &Webview, url: String, loading: bool) {
-    let label = webview.label().to_string();
-    let info = {
-        let Some(state) = handle.try_state::<Mutex<TabsState>>() else {
-            return;
-        };
-        let Ok(mut state) = state.lock() else {
-            return;
-        };
-        let Some(id) = state
-            .tabs
-            .iter()
-            .find(|(_, tab)| tab.label == label)
-            .map(|(id, _)| *id)
-        else {
-            return;
-        };
-        let active = state.active == Some(id);
-        let tab = state
-            .tabs
-            .get_mut(&id)
-            .expect("tab id came from the tab map");
+    update_tab_from_webview(handle, webview, |tab| {
         tab.url = url;
         tab.loading = loading;
-        if loading {
-            tab.can_go_back = true;
-        }
-        Some(tab.to_info(id, active))
-    };
-
-    if let Some(info) = info {
-        let _ = handle.emit_to(CHROME_LABEL, "tab-updated", info);
-    }
+    });
 }
 
 pub fn on_title_changed(handle: &AppHandle, webview: &Webview, title: String) {
-    let label = webview.label().to_string();
-    let info = {
-        let Some(state) = handle.try_state::<Mutex<TabsState>>() else {
-            return;
-        };
-        let Ok(mut state) = state.lock() else {
-            return;
-        };
-        let Some(id) = state
-            .tabs
-            .iter()
-            .find(|(_, tab)| tab.label == label)
-            .map(|(id, _)| *id)
-        else {
-            return;
-        };
-        let active = state.active == Some(id);
-        let tab = state
-            .tabs
-            .get_mut(&id)
-            .expect("tab id came from the tab map");
+    update_tab_from_webview(handle, webview, |tab| {
         tab.title = if title.trim().is_empty() {
             "Twitch".to_string()
         } else {
             title
         };
+    });
+}
+
+fn update_tab_from_webview(
+    handle: &AppHandle,
+    webview: &Webview,
+    update: impl FnOnce(&mut Tab),
+) {
+    let label = webview.label().to_string();
+    let info = {
+        let Some(state) = handle.try_state::<Mutex<TabsState>>() else {
+            return;
+        };
+        let Ok(mut state) = state.lock() else {
+            return;
+        };
+        let Some(id) = state
+            .tabs
+            .iter()
+            .find(|(_, tab)| tab.label == label)
+            .map(|(id, _)| *id)
+        else {
+            return;
+        };
+        let active = state.active == Some(id);
+        let tab = state
+            .tabs
+            .get_mut(&id)
+            .expect("tab id came from the tab map");
+        update(tab);
         Some(tab.to_info(id, active))
     };
 
