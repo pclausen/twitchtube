@@ -184,8 +184,10 @@ function createChrome({ listTabs = [], handlers = {} } = {}) {
     emit(name, payload) {
       for (const handler of listeners.get(name) ?? []) handler({ payload });
     },
-    async start() {
-      for (const handler of window.listeners.get("DOMContentLoaded") ?? []) handler();
+    async start({ domContentLoadedAlreadyFired = false } = {}) {
+      if (!domContentLoadedAlreadyFired) {
+        for (const handler of window.listeners.get("DOMContentLoaded") ?? []) handler();
+      }
       await flush();
     },
     key(props) {
@@ -225,6 +227,26 @@ test("startup shows the Twitch tab and [+] creates and activates a second tab", 
   assert.equal(chrome.elements.tabs.children.length, 2);
   assert.doesNotMatch(chrome.elements.tabs.children[0].className, /(^|\s)active(\s|$)/);
   assert.match(chrome.elements.tabs.children[1].className, /(^|\s)active(\s|$)/);
+});
+
+test("startup hydrates tabs when DOMContentLoaded has already fired", async () => {
+  const chrome = createChrome({ listTabs: [tab(1, "Twitch", "https://www.twitch.tv", true)] });
+  await chrome.start({ domContentLoadedAlreadyFired: true });
+
+  assert.equal(chrome.commands("list_tabs").length, 1);
+  assert.equal(chrome.elements.tabs.children.length, 1);
+  assert.match(chrome.elements.tabs.children[0].className, /(^|\s)active(\s|$)/);
+});
+
+test("chrome capability allows listening for tab events", () => {
+  const capability = JSON.parse(
+    readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "capabilities", "default.json"),
+      "utf8",
+    ),
+  );
+  assert.ok(capability.permissions.includes("core:event:default"));
+  assert.deepEqual(capability.webviews, ["chrome"]);
 });
 
 test("clicking a tab's close button closes that tab without activating it", async () => {

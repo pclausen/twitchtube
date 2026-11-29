@@ -4,6 +4,7 @@ mod commands;
 mod tabs;
 mod urls;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use tauri::{
@@ -33,9 +34,14 @@ fn main() {
                 .title("TwitchTube")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 480.0)
+                .visible(false)
                 .build()?;
 
-            let data_dir = app.path().app_data_dir()?.join("WebView");
+            // Keep the existing WebView profile location when changing the bundle identifier.
+            let data_dir = app.path().resolve(
+                PathBuf::from("com.twitchtube.app").join("WebView"),
+                tauri::path::BaseDirectory::Data,
+            )?;
             std::fs::create_dir_all(&data_dir)?;
 
             app.manage(Mutex::new(TabsState::new(
@@ -77,7 +83,7 @@ fn create_startup_webviews(handle: &AppHandle, window: &tauri::Window) -> Result
         (state.context(), state.prepare_tab(None)?)
     };
     let webview = tabs::build_tab_webview(&context, &pending)?;
-    managed
+    let startup_tab = managed
         .lock()
         .map_err(|e| e.to_string())?
         .insert_tab(pending, webview)?;
@@ -91,6 +97,14 @@ fn create_startup_webviews(handle: &AppHandle, window: &tauri::Window) -> Result
             LogicalSize::new(1200.0, TOOLBAR_HEIGHT),
         )
         .map_err(|e| e.to_string())?;
+
+    // Keep the host hidden until the initial tab and chrome are both ready so
+    // startup never presents a blank window or an untabbed content view.
+    window.show().map_err(|e| e.to_string())?;
+    managed
+        .lock()
+        .map_err(|e| e.to_string())?
+        .activate_tab(startup_tab.id)?;
 
     relayout_from_handle(handle);
     Ok(())

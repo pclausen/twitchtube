@@ -265,7 +265,8 @@
     }
   });
 
-  window.addEventListener("DOMContentLoaded", () => {
-    init();
+  init().catch((error) => {
+    setStatus(String(error));
+    console.error("init", error);
   });
 })();

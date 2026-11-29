@@ -115,6 +115,8 @@ twitchtube/
   Cargo.toml
   build.rs
   tauri.conf.json
+  capabilities/
+    default.json   # grant core event permissions to the chrome webview
   src/
     main.rs        # Tauri builder, setup, command registration
     tabs.rs        # Tab registry, webview lifecycle, relayout
@@ -134,6 +136,7 @@ Key config values:
 - `app.withGlobalTauri = true`
 - `build.frontendDist = "../ui"`
 - No startup window in `tauri.conf.json`; create the host window programmatically in `setup()`.
+- Keep the host window hidden until the initial Twitch tab and chrome webview are ready, then show and activate that tab.
 
 ---
 
@@ -224,6 +227,7 @@ Register with:
 - `tab-updated` — `{ id, title, url, loading, canGoBack, muted }`.
 - Both `tabs-changed` and `tab-updated` carry `muted` so the speaker icon can update without a separate event.
 - `active-tab-changed` — active tab id.
+- `capabilities/default.json` grants `core:event:default` to the `chrome` webview so it can subscribe to these events.
 
 Emit only to the chrome webview label.
 
