@@ -1,0 +1,9 @@
+/target/
+/gen/schemas/
+
+# Rust compiler backups
+*.rs.bk
+
+# Operating system files
+.DS_Store
+Thumbs.db

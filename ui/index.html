@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TwitchTube</title>
+    <link rel="stylesheet" href="chrome.css" />
+  </head>
+  <body>
+    <div id="tab-strip">
+      <div id="tabs"></div>
+      <button id="new-tab" class="icon-button" type="button" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
+    </div>
+
+    <div id="toolbar">
+      <button id="back" class="icon-button" type="button" title="Back (Alt+Left)" aria-label="Back">&#8592;</button>
+      <button id="reload" class="icon-button" type="button" title="Reload (Ctrl+R)" aria-label="Reload">&#8635;</button>
+      <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="Address bar" placeholder="twitch.tv" />
+      <div id="status" role="status"></div>
+    </div>
+
+    <script src="chrome.js"></script>
+  </body>
+</html>
